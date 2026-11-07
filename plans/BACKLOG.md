@@ -30,12 +30,21 @@ As tarefas preservam os IDs históricos `RB-` para não quebrar referências. St
 - Request ID, tracing, timeout, limite de body e CORS opcional com origens explícitas.
 
 ## RB-005 — Registro de plugins com rotas
-**Prioridade:** P1 · **Status:** em andamento / parcial
+**Prioridade:** P1 · **Status:** concluído (`crates/ferrovia-core/src/plugins.rs`, `crates/ferrovia-server/src/routes.rs`, `crates/ferrovia-server/tests/plugin_lifecycle.rs`)
 
-- Registro estático de plugins e capacidades existe.
-- Falta contrato completo para plugins registrarem rotas/serviços e lifecycle configure/start/shutdown com rollback.
+- Registro estático de plugins e capacidades existe, com conflito de nomes rejeitado por `add_capability`.
+- Plugins registram serviços (`add_service<T>`) e rotas HTTP (`add_route`) validando o prefixo antes de montar.
+- Ciclo de vida `configure` → `start` → `shutdown`: configuração na ordem de instalação, encerramento em ordem inversa.
+- `install` é atômico, falha em `start` desfaz o que já iniciou e `shutdown` agrega todas as falhas em vez de parar na primeira.
+- Erros carregam plugin e estágio (`PluginError::plugin`/`stage`) e preservam a mensagem original quando não contextualizados.
 
-**Aceite:** plugin de demonstração registra rota, e erros de inicialização são reportados com contexto.
+**Aceite:** plugin de demonstração registra rota, e erros de inicialização são reportados com contexto. ✔
+
+**Evidência local (2026-11-06):** `cargo test --workspace --locked` com 48 testes passando, sendo 8
+em `tests/plugin_lifecycle.rs`; `cargo fmt --all -- --check` e `cargo clippy --workspace --all-targets -- -D warnings` limpos.
+
+**Limite:** não há descoberta dinâmica de plugins (`.so`/WASM) nem isolamento de falha em runtime —
+o contrato cobre apenas o processo único e a inicialização.
 
 ## RB-006 — Persistência opcional
 **Prioridade:** P2 · **Status:** não iniciado

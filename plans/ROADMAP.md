@@ -28,12 +28,19 @@
 
 ## Fase 2 — Extensibilidade real
 
-- [ ] Contrato estável para registrar rotas e estado a partir de plugins.
-- [ ] Ordem de inicialização e encerramento de plugins.
-- [ ] Configuração de capacidades e conflito de nomes.
-- [ ] Testes de plug-in falhando parcialmente e rollback da inicialização.
+- [x] Contrato estável para registrar rotas e estado a partir de plugins.
+- [x] Ordem de inicialização e encerramento de plugins.
+- [x] Configuração de capacidades e conflito de nomes.
+- [x] Testes de plug-in falhando parcialmente e rollback da inicialização.
 
 **Saída:** plugins estáticos úteis sem dependência circular.
+
+**Como foi medido:** `PluginRegistry` guarda capacidades, serviços e rotas; `app_with_plugins`
+configura, monta as rotas e aplica o middleware antes de abrir porta, e `serve` inicia e encerra
+os plugins em ordem inversa. `crates/ferrovia-server/tests/plugin_lifecycle.rs` exerce rota de
+plugin servida, erro de configuração contextualizado, desfazimento de `start` e encerramento
+melhor-esforço. O router do plugin chega ao servidor apagado de tipo (`RouteContribution`), o que
+mantém `ferrovia-core` independente de HTTP.
 
 ## Fase 3 — Dados e domínio
 

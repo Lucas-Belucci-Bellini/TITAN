@@ -23,10 +23,15 @@ pub type FerroviaEventBus = TitanEventBus;
 
 /// Official Titan name for the plugin trait.
 pub use plugins::Plugin as TitanPlugin;
-pub use plugins::{Plugin, PluginError, PluginRegistry};
+pub use plugins::{
+    Plugin, PluginError, PluginRegistry, PluginStage, RouteContribution, HTTP_ROUTES_SERVICE,
+};
 /// Official Titan name for plugin registration errors.
 pub type TitanPluginError = PluginError;
 /// Official Titan name for PluginRegistry.
 pub type TitanPluginRegistry = PluginRegistry;
-/// Compatibility alias for the previous public branding.
+/// Official Titan name for a plugin lifecycle stage.
+pub type TitanPluginStage = PluginStage;
+/// Compatibility aliases for the previous public branding.
 pub type FerroviaPluginRegistry = TitanPluginRegistry;
+pub type FerroviaPluginStage = TitanPluginStage;

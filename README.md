@@ -21,7 +21,7 @@ Os nomes oficiais da API pública incluem `TitanServerConfig`, `TitanEventBus`, 
 - Extrator `ApiJson<T>` que converte erros de JSON para o formato padrão, e um DTO de exemplo com validação.
 - Middleware: request ID (`x-request-id`), tracing por requisição, timeout, limite de body e CORS opcional só com origens explícitas.
 - Event bus assíncrono baseado em `tokio::sync::broadcast`.
-- Registro estático de plugins, com detecção de nomes duplicados e capacidades.
+- Registro de plugins com capacidades, serviços e rotas, ciclo de vida `configure` → `start` → `shutdown` e rollback da inicialização.
 - Encerramento gracioso por Ctrl+C (e SIGTERM em Unix).
 - Testes unitários e de integração HTTP para o core, os contratos de API e o middleware.
 - Smoke test de processo para encerramento gracioso: o CI inicia o binário do servidor, aguarda o endpoint de saúde, envia SIGTERM e exige saída com código zero dentro do prazo, além da mensagem de shutdown esperada. Esse cenário é uma verificação de ciclo de vida em Linux, não um benchmark de carga nem uma garantia de resiliência em produção.
@@ -29,7 +29,7 @@ Os nomes oficiais da API pública incluem `TitanServerConfig`, `TitanEventBus`, 
 
 ## O que ainda não existe
 
-Não inclui banco de dados, autenticação, autorização, migrações, limite de taxa, OpenAPI, métricas Prometheus, plugins que registram rotas, plugins dinâmicos nem política de compatibilidade 1.0. Esses recursos não devem ser presumidos seguros para produção.
+Não inclui banco de dados, autenticação, autorização, migrações, limite de taxa, OpenAPI, métricas Prometheus, plugins dinâmicos (carregamento de `.so`/`.dll`/WASM em runtime), isolamento de falha entre plugins nem política de compatibilidade 1.0. Esses recursos não devem ser presumidos seguros para produção.
 
 ## Requisitos
 
@@ -94,7 +94,7 @@ Todo erro devolvido pelo framework tem o mesmo formato:
 
 ## Usar como biblioteca
 
-`ferrovia_server::app(&config)` devolve o `Router` completo. Para rotas próprias com os mesmos limites, aplique a pilha padrão:
+`ferrovia_server::app(&config)` devolve o `Router` completo, ou o erro que impediu a montagem. Para rotas próprias com os mesmos limites, aplique a pilha padrão:
 
 ```rust
 use axum::{routing::get, Router};
@@ -105,18 +105,59 @@ let rotas = Router::new().route("/ping", get(|| async { "pong" }));
 let app = ferrovia_server::middleware::apply(rotas, &config)?;
 ```
 
+## Plugins
+
+Um plugin declara capacidades, serviços e rotas em `register`, valida a própria configuração em `configure`, abre recursos em `start` e os libera em `shutdown`. A instalação é atômica, a inicialização desfaz o que já iniciou quando um plugin falha, e o encerramento roda em ordem inversa sem parar na primeira falha.
+
+```rust
+use axum::{routing::get, Router};
+use ferrovia_core::{Plugin, PluginError, PluginRegistry, TitanServerConfig};
+
+struct Demo;
+
+impl Plugin for Demo {
+    fn name(&self) -> &'static str {
+        "demo"
+    }
+
+    fn register(&self, registry: &mut PluginRegistry) -> Result<(), PluginError> {
+        registry.add_capability("demo:ping")?;
+        let rotas: Router = Router::new().route("/ping", get(|| async { "{\"pong\":true}" }));
+        registry.add_route(self.name(), "/api/v1/demo", rotas)
+    }
+}
+
+let config = TitanServerConfig::from_env()?;
+let mut registry = PluginRegistry::new();
+registry.install(Demo)?;
+let app = ferrovia_server::app_with_plugins(&config, &mut registry)?;
+// Em um binário: ferrovia_server::serve(&config, registry).await?
+```
+
+Regras aplicadas antes de servir a primeira requisição, todas com o nome do plugin e o estágio no erro:
+
+- o plugin não pode ser instalado duas vezes, nem declarar capacidade ou serviço já existente;
+- o prefixo da rota precisa ser absoluto, diferente de `/`, sem barra final, sem `//` e sem query;
+- um prefixo não pode ser montado duas vezes, e um router sem rotas é recusado;
+- um router que ainda espera `.with_state()` não é aceito — o plugin entrega um `Router` fechado.
+
+Ver `crates/ferrovia-server/tests/plugin_lifecycle.rs` para os cenários completos, incluindo a falha de inicialização com desfazimento.
+
 ## Estrutura
 
 ```text
 crates/
   ferrovia-core/          # configuração, eventos e contratos de plugin (sem HTTP)
   ferrovia-server/
-    src/lib.rs            # app(), TitanAppState (alias compatível de AppState)
+    src/lib.rs            # app(), app_with_plugins(), serve() e TitanAppState
     src/api.rs            # rotas, DTOs e ApiJson
     src/error.rs          # ApiError e formato de erro
     src/middleware.rs     # request ID, tracing, timeout, body limit, CORS
+    src/routes.rs         # montagem das rotas contribuídas pelos plugins
+    src/signals.rs        # sinal de encerramento gracioso
     src/main.rs           # ponto de entrada executável
     tests/http.rs         # testes de integração HTTP
+    tests/plugin_lifecycle.rs # contrato de plugins servido pelo aplicativo
 plans/                    # produto, arquitetura, roadmap e ADRs
 ```
 
